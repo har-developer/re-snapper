@@ -93,7 +93,7 @@ npm run build
 
 <br>
 
-## Desktop App Version (Planned)
+## Desktop App Version
 
 A **Desktop app version** with finer controls and additional features is currently planned.
 

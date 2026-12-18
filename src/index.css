@@ -1,0 +1,236 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Zen Kaku Gothic New", "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+  --font-mono: "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-brand: "Syne", sans-serif;
+}
+
+:root {
+  --theme-canvas: #f3f6fb;
+  --theme-surface: #ffffff;
+  --theme-surface-alt: #eef3fa;
+  --theme-border: #cbd5e1;
+  --theme-border-strong: #94a3b8;
+  --theme-text: #0f172a;
+  --theme-text-muted: #475569;
+  --theme-text-faint: #94a3b8;
+  --theme-accent: #1d4ed8;
+  --theme-accent-hover: #1e40af;
+  --theme-accent-soft: #eff6ff;
+  --theme-accent-soft-hover: #dbeafe;
+  --theme-accent-border: #93c5fd;
+  --theme-accent-ring: rgba(29, 78, 216, 0.22);
+  --theme-success: #047857;
+  --theme-success-soft: #ecfdf5;
+  --theme-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 1px rgba(15, 23, 42, 0.03);
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    font-weight: 500;
+    background-color: var(--theme-canvas);
+    color: var(--theme-text);
+  }
+
+  ::selection {
+    background-color: var(--theme-accent-soft-hover);
+    color: var(--theme-accent-hover);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--theme-border-strong) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--theme-border);
+    border-radius: 4px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--theme-border-strong);
+  }
+}
+
+@layer components {
+  .theme-header {
+    background-color: var(--theme-surface);
+    border-bottom: 1px solid var(--theme-border);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+
+  .theme-brand {
+    font-family: var(--font-brand);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: #be123c;
+  }
+
+  .theme-toolbar {
+    background-color: var(--theme-surface-alt);
+    border-bottom: 1px solid var(--theme-border);
+  }
+
+  .theme-sidebar {
+    background-color: var(--theme-canvas);
+  }
+
+  .theme-panel {
+    background-color: var(--theme-surface);
+    border: 1px solid var(--theme-border);
+    box-shadow: var(--theme-shadow-card);
+  }
+
+  .theme-panel-divider > * + * {
+    border-top: 1px solid #e2e8f0;
+  }
+
+  .theme-table th {
+    background-color: var(--theme-surface-alt);
+    color: var(--theme-text-muted);
+    border-right: 1px solid #e2e8f0;
+  }
+
+  .theme-table tr {
+    transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .theme-table tbody tr:hover td {
+    background-color: var(--theme-accent-soft);
+  }
+
+  .theme-input {
+    background-color: var(--theme-surface);
+    border: 1px solid var(--theme-border);
+    color: var(--theme-text);
+    transition: border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .theme-input:focus,
+  .theme-input-group:focus-within {
+    border-color: var(--theme-accent);
+    box-shadow: 0 0 0 3px var(--theme-accent-ring);
+    outline: none;
+  }
+
+  .theme-input-group {
+    background-color: var(--theme-surface);
+    border: 1px solid var(--theme-border);
+    transition: border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .theme-ext-badge {
+    background-color: var(--theme-accent-soft);
+    border-left: 1px solid var(--theme-accent-border);
+    color: var(--theme-accent);
+  }
+
+  .theme-select {
+    background-color: var(--theme-surface);
+    border: 1px solid var(--theme-border);
+    color: var(--theme-text);
+    transition: border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .theme-select:hover:not(:disabled) {
+    border-color: var(--theme-border-strong);
+    background-color: var(--theme-surface-alt);
+  }
+
+  .theme-select:focus {
+    border-color: var(--theme-accent);
+    box-shadow: 0 0 0 3px var(--theme-accent-ring);
+    outline: none;
+  }
+
+  .theme-btn {
+    background-color: var(--theme-surface);
+    border: 1px solid var(--theme-border);
+    color: var(--theme-text);
+    transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 100ms ease;
+  }
+
+  .theme-btn:hover:not(:disabled) {
+    background-color: var(--theme-accent-soft);
+    border-color: var(--theme-accent-border);
+    color: var(--theme-accent-hover);
+  }
+
+  .theme-btn:active:not(:disabled),
+  .theme-btn-primary:active:not(:disabled) {
+    transform: translateY(0.5px);
+  }
+
+  .theme-btn:focus-visible,
+  .theme-btn-primary:focus-visible {
+    outline: 2px solid var(--theme-accent);
+    outline-offset: 1px;
+  }
+
+  .theme-btn-primary {
+    background-color: var(--theme-accent);
+    border: 1px solid var(--theme-accent);
+    color: #ffffff;
+    box-shadow: 0 1px 2px rgba(29, 78, 216, 0.22);
+    transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 100ms ease;
+  }
+
+  .theme-btn-primary:hover:not(:disabled) {
+    background-color: var(--theme-accent-hover);
+    border-color: var(--theme-accent-hover);
+    box-shadow: 0 2px 4px rgba(29, 78, 216, 0.28);
+  }
+
+  .theme-checkbox {
+    accent-color: var(--theme-accent);
+  }
+
+  .theme-tree-row {
+    transition: background-color 120ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .theme-tree-row:hover {
+    background-color: var(--theme-accent-soft);
+  }
+
+  .theme-tree-row-selected {
+    background-color: rgba(239, 246, 255, 0.55);
+  }
+
+  .theme-rule-row {
+    transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .theme-rule-row:hover {
+    background-color: var(--theme-accent-soft);
+  }
+
+  .theme-metrics-pill {
+    color: var(--theme-accent-hover);
+  }
+}

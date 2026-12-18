@@ -1,0 +1,6 @@
+{
+  "name": "Project Snapshot",
+  "description": "ローカルフォルダを読み込み、自動除外とツリー選択を行って1枚のMarkdownファイルにまとめるブラウザ完結型ツール。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

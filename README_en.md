@@ -29,15 +29,23 @@ To run the current Web version locally, follow these steps:
 
 1. Install dependencies:
 
-    npm install
+```bash
+npm install
+```
 
 2. Start the development server:
 
-    npm run dev
+```bash
+npm run dev
+```
 
 3. Open the local URL shown in your terminal in your browser, then click **Open** to select a project folder.
 
-(To build for production, run `npm run build`.)
+(To build for production, run the following command:)
+
+```bash
+npm run build
+```
 
 ## Desktop App Version (Planned)
 

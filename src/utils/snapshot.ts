@@ -625,7 +625,7 @@ export async function readNodeFileContent(
     return { text: '', chars: 0, size: 0, isBinary: false };
   }
 
-  if (file.size > maxBytes) {
+  if (maxBytes > 0 && file.size > maxBytes) {
     return {
       text: `[Omitted: exceeds ${formatBytes(maxBytes)} (${formatBytes(file.size)})]`,
       chars: 0,

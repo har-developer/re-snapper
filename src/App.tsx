@@ -1014,10 +1014,16 @@ export default function App() {
                         onChange={(e) => handleMaxSizeChange(Number(e.target.value))}
                         className="theme-select h-7 w-full rounded-md px-2 font-mono text-xs font-bold cursor-pointer"
                       >
+                        <option value={String(100 * 1024)}>100 KB</option>
+                        <option value={String(250 * 1024)}>250 KB</option>
                         <option value={String(512 * 1024)}>512 KB</option>
                         <option value={String(1024 * 1024)}>1 MB</option>
                         <option value={String(2 * 1024 * 1024)}>2 MB</option>
                         <option value={String(5 * 1024 * 1024)}>5 MB</option>
+                        <option value={String(10 * 1024 * 1024)}>10 MB</option>
+                        <option value={String(25 * 1024 * 1024)}>25 MB</option>
+                        <option value={String(50 * 1024 * 1024)}>50 MB</option>
+                        <option value="0">Full</option>
                       </select>
                     </td>
                   </tr>

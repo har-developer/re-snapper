@@ -1,0 +1,24 @@
+[package]
+name = "resnapper"
+version = "1.0.0"
+description = "ReSnapper Desktop"
+authors = ["ReSnapper"]
+edition = "2021"
+
+[lib]
+name = "resnapper_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-clipboard-manager = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ignore = "0.4"
+globset = "0.4"
+regex = "1"
+rayon = "1"

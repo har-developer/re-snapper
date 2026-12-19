@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, Loader2 } from 'lucide-react';
 import { ExclusionReason, getDirectoryCheckState, TreeNode } from '../utils/snapshot';
+import type { TreeDensity } from '../utils/userSettings';
 
 export type Lang = 'en' | 'ja';
 export type TreeViewFilter = 'all' | 'selected' | 'excluded';
@@ -49,7 +50,7 @@ function TriStateCheckbox({ state, disabled, onChange, ariaLabel }: TriStateChec
       onChange={onChange}
       aria-label={ariaLabel}
       onClick={(e) => e.stopPropagation()}
-      className="theme-checkbox h-4 w-4 shrink-0 cursor-pointer rounded border-slate-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+      className="theme-checkbox h-4 w-4 shrink-0 cursor-pointer rounded border-slate-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:focus-visible:outline-blue-400"
     />
   );
 }
@@ -62,6 +63,8 @@ interface FileTreeProps {
   searchQuery: string;
   viewFilter: TreeViewFilter;
   lang: Lang;
+  density?: TreeDensity;
+  showExclusionBadges?: boolean;
   onToggleExpand: (node: TreeNode) => void;
   onToggleFile: (node: TreeNode) => void;
   onToggleDirectory: (node: TreeNode, currentState: 'checked' | 'indeterminate' | 'unchecked') => void;
@@ -124,6 +127,8 @@ interface TreeRowProps {
   loadingPaths: Set<string>;
   forceExpand: boolean;
   lang: Lang;
+  density: TreeDensity;
+  showExclusionBadges: boolean;
   onToggleExpand: (node: TreeNode) => void;
   onToggleFile: (node: TreeNode) => void;
   onToggleDirectory: (node: TreeNode, currentState: 'checked' | 'indeterminate' | 'unchecked') => void;
@@ -137,6 +142,8 @@ function TreeRow({
   loadingPaths,
   forceExpand,
   lang,
+  density,
+  showExclusionBadges,
   onToggleExpand,
   onToggleFile,
   onToggleDirectory,
@@ -157,6 +164,7 @@ function TreeRow({
   const isGrayedOut = isExcluded && checkState === 'unchecked';
   const reasonText = node.excludedReason ? REASON_LABELS[lang][node.excludedReason] : '';
   const skippedLabel = lang === 'en' ? 'skipped' : '未展開';
+  const rowHeightClass = density === 'comfortable' ? 'h-8.5' : 'h-7';
 
   return (
     <div>
@@ -170,12 +178,12 @@ function TreeRow({
           }
         }}
         style={{ paddingLeft: `${depth * 18 + 8}px` }}
-        className={`theme-tree-row group flex h-7 cursor-pointer items-center justify-between gap-2 rounded-md pr-2.5 text-sm select-none ${
+        className={`theme-tree-row group flex ${rowHeightClass} cursor-pointer items-center justify-between gap-2 rounded-md pr-2.5 text-sm select-none ${
           isGrayedOut
-            ? 'text-slate-400'
+            ? 'text-slate-400 dark:text-slate-500'
             : checkState === 'checked' && !isDir
-              ? 'theme-tree-row-selected text-slate-900'
-              : 'text-slate-900'
+              ? 'theme-tree-row-selected text-slate-900 dark:text-slate-100'
+              : 'text-slate-900 dark:text-slate-100'
         }`}
       >
         <div className="flex min-w-0 items-center gap-2">
@@ -187,10 +195,10 @@ function TreeRow({
                 onToggleExpand(node);
               }}
               aria-label={node.name}
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-500 transition-colors hover:bg-blue-100 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700"
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-500 transition-colors hover:bg-blue-100 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700 dark:text-slate-400 dark:hover:bg-blue-900/40 dark:hover:text-blue-300 dark:focus-visible:outline-blue-400"
             >
               {isLoading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600 dark:text-blue-400" />
               ) : isExpanded ? (
                 <ChevronDown className="h-3.5 w-3.5" />
               ) : (
@@ -217,23 +225,29 @@ function TreeRow({
           {isDir ? (
             isExpanded ? (
               <FolderOpen
-                className={`h-4 w-4 shrink-0 ${isGrayedOut ? 'text-slate-300' : 'text-blue-700'}`}
+                className={`h-4 w-4 shrink-0 ${
+                  isGrayedOut ? 'text-slate-300 dark:text-slate-600' : 'text-blue-700 dark:text-blue-400'
+                }`}
               />
             ) : (
               <Folder
-                className={`h-4 w-4 shrink-0 ${isGrayedOut ? 'text-slate-300' : 'text-blue-700'}`}
+                className={`h-4 w-4 shrink-0 ${
+                  isGrayedOut ? 'text-slate-300 dark:text-slate-600' : 'text-blue-700 dark:text-blue-400'
+                }`}
               />
             )
           ) : (
             <FileText
-              className={`h-4 w-4 shrink-0 ${isGrayedOut ? 'text-slate-300' : 'text-blue-600/70'}`}
+              className={`h-4 w-4 shrink-0 ${
+                isGrayedOut ? 'text-slate-300 dark:text-slate-600' : 'text-blue-600/70 dark:text-blue-400/80'
+              }`}
             />
           )}
 
           <span
             className={`truncate font-mono text-[13px] ${
               isDir ? 'font-bold' : 'font-normal'
-            } ${isGrayedOut ? 'line-through decoration-slate-300' : ''}`}
+            } ${isGrayedOut ? 'line-through decoration-slate-300 dark:decoration-slate-600' : ''}`}
             title={node.path}
           >
             {node.name}
@@ -242,8 +256,8 @@ function TreeRow({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {reasonText && (
-            <span className="text-[11px] font-medium whitespace-nowrap text-slate-400">
+          {showExclusionBadges && reasonText && (
+            <span className="text-[11px] font-medium whitespace-nowrap text-slate-400 dark:text-slate-500">
               {reasonText}
               {node.unexpanded ? ` · ${skippedLabel}` : ''}
             </span>
@@ -256,7 +270,7 @@ function TreeRow({
           {node.children.length === 0 ? (
             <div
               style={{ paddingLeft: `${(depth + 1) * 18 + 36}px` }}
-              className="py-1 text-xs font-medium text-slate-400"
+              className="py-1 text-xs font-medium text-slate-400 dark:text-slate-500"
             >
               {lang === 'en' ? 'Empty' : '空'}
             </div>
@@ -271,6 +285,8 @@ function TreeRow({
                 loadingPaths={loadingPaths}
                 forceExpand={forceExpand}
                 lang={lang}
+                density={density}
+                showExclusionBadges={showExclusionBadges}
                 onToggleExpand={onToggleExpand}
                 onToggleFile={onToggleFile}
                 onToggleDirectory={onToggleDirectory}
@@ -291,6 +307,8 @@ export function FileTree({
   searchQuery,
   viewFilter,
   lang,
+  density = 'compact',
+  showExclusionBadges = true,
   onToggleExpand,
   onToggleFile,
   onToggleDirectory,
@@ -303,7 +321,7 @@ export function FileTree({
 
   if (filteredNodes.length === 0) {
     return (
-      <div className="flex h-40 items-center justify-center text-xs font-bold text-slate-500">
+      <div className="flex h-40 items-center justify-center text-xs font-bold text-slate-500 dark:text-slate-400">
         {lang === 'en' ? 'No items' : '項目なし'}
       </div>
     );
@@ -321,6 +339,8 @@ export function FileTree({
           loadingPaths={loadingPaths}
           forceExpand={trimmedQuery.length > 0 || viewFilter !== 'all'}
           lang={lang}
+          density={density}
+          showExclusionBadges={showExclusionBadges}
           onToggleExpand={onToggleExpand}
           onToggleFile={onToggleFile}
           onToggleDirectory={onToggleDirectory}

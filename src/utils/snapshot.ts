@@ -781,14 +781,39 @@ export function generateSnapshotMarkdown(
   nodes: TreeNode[],
   selectedPaths: Set<string>,
   contentCache: Map<string, CachedFileContent>,
-  options?: { includeTreeHeader?: boolean },
+  options?: {
+    includeTreeHeader?: boolean;
+    includeSummaryLine?: boolean;
+    includeOmittedNotices?: boolean;
+    trimTrailingWhitespace?: boolean;
+  },
 ): string {
   const includeTreeHeader = options?.includeTreeHeader ?? true;
+  const includeSummaryLine = options?.includeSummaryLine ?? false;
+  const includeOmittedNotices = options?.includeOmittedNotices ?? true;
+  const trimTrailingWhitespace = options?.trimTrailingWhitespace ?? false;
+
   const orderedFiles = collectFilePathsInSubtree(nodes, { includeExcluded: true }).filter((p) =>
     selectedPaths.has(p),
   );
 
   const sections: string[] = [`# ${rootName}`];
+
+  if (includeSummaryLine) {
+    let totalBytes = 0;
+    let totalChars = 0;
+    for (const p of orderedFiles) {
+      const cached = contentCache.get(p);
+      if (cached) {
+        totalBytes += cached.size;
+        totalChars += cached.chars;
+      }
+    }
+    sections.push(
+      '',
+      `Files: ${orderedFiles.length.toLocaleString()} · Size: ${formatBytes(totalBytes)} · Chars: ${totalChars.toLocaleString()}`,
+    );
+  }
 
   if (includeTreeHeader) {
     const treeLines = [`${rootName}/`, ...buildAsciiTreeLines(nodes, selectedPaths)];
@@ -802,6 +827,10 @@ export function generateSnapshotMarkdown(
     const filename = path.split('/').pop() || path;
     const lang = getFenceLang(filename);
 
+    if (cached && (cached.isBinary || cached.tooLarge) && !includeOmittedNotices) {
+      continue;
+    }
+
     sections.push('', `### \`${path}\``, '');
 
     if (!cached) {
@@ -809,8 +838,15 @@ export function generateSnapshotMarkdown(
     } else if (cached.isBinary) {
       sections.push('```text', `[Binary omitted: ${formatBytes(cached.size)}]`, '```');
     } else {
-      const fence = getSafeFence(cached.text);
-      const body = cached.text.endsWith('\n') ? cached.text.slice(0, -1) : cached.text;
+      let rawText = cached.text;
+      if (trimTrailingWhitespace && !cached.tooLarge) {
+        rawText = rawText
+          .split(/\r?\n/)
+          .map((line) => line.replace(/[ \t]+$/g, ''))
+          .join('\n');
+      }
+      const fence = getSafeFence(rawText);
+      const body = rawText.endsWith('\n') ? rawText.slice(0, -1) : rawText;
       sections.push(`${fence}${lang}`, body, fence);
     }
   }

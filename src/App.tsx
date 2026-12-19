@@ -1,6 +1,7 @@
 import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, Download, FolderOpen, Loader2, Search, X } from 'lucide-react';
+import { Check, Copy, Download, FolderOpen, Loader2, Search, Settings, X } from 'lucide-react';
 import { FileTree, Lang, TreeViewFilter } from './components/FileTree';
+import { UserSettingsModal } from './components/UserSettingsModal';
 import {
   buildNodesFromRawFiles,
   buildTreeFromFileList,
@@ -20,6 +21,13 @@ import {
   RuleId,
   TreeNode,
 } from './utils/snapshot';
+import {
+  DEFAULT_USER_SETTINGS,
+  loadUserSettings,
+  resolveIsDark,
+  saveUserSettings,
+  UserSettings,
+} from './utils/userSettings';
 
 declare global {
   interface Window {
@@ -48,7 +56,7 @@ const EMPTY_METRICS: MetricsState = {
 const COPY_DICTIONARY: Record<
   Lang,
   {
-    open: string;
+    userSettings: string;
     change: string;
     copy: string;
     copied: string;
@@ -65,7 +73,6 @@ const COPY_DICTIONARY: Record<
     collapseAll: string;
     emptyTitle: string;
     openFolder: string;
-    fallbackOpen: string;
     rulesHeading: string;
     settingsHeading: string;
     fileNameLabel: string;
@@ -89,7 +96,7 @@ const COPY_DICTIONARY: Record<
   }
 > = {
   en: {
-    open: 'Open',
+    userSettings: 'User Settings',
     change: 'Change',
     copy: 'Copy',
     copied: 'Copied',
@@ -106,7 +113,6 @@ const COPY_DICTIONARY: Record<
     collapseAll: 'Collapse all',
     emptyTitle: 'Pick a folder to bundle into .md',
     openFolder: 'Open folder',
-    fallbackOpen: 'Browse',
     rulesHeading: 'Rules',
     settingsHeading: 'Settings',
     fileNameLabel: 'File name',
@@ -135,7 +141,7 @@ const COPY_DICTIONARY: Record<
     saveError: 'Failed to save.',
   },
   ja: {
-    open: '選択',
+    userSettings: 'User Settings',
     change: '変更',
     copy: 'コピー',
     copied: 'コピー済',
@@ -152,7 +158,6 @@ const COPY_DICTIONARY: Record<
     collapseAll: '全折畳',
     emptyTitle: 'フォルダを選択して .md にまとめる',
     openFolder: 'フォルダ選択',
-    fallbackOpen: '標準選択',
     rulesHeading: '除外ルール',
     settingsHeading: '設定',
     fileNameLabel: '保存名',
@@ -182,9 +187,9 @@ const COPY_DICTIONARY: Record<
   },
 };
 
-function sanitizeBaseName(raw: string): string {
+function sanitizeBaseName(raw: string, fallback = 'snapshot'): string {
   const stripped = raw.trim().replace(/\.md$/i, '');
-  return stripped || 'snapshot';
+  return stripped || fallback;
 }
 
 function updateNodeChildrenInTree(
@@ -260,7 +265,10 @@ async function copyTextToClipboard(text: string): Promise<void> {
 }
 
 export default function App() {
-  const [lang, setLang] = useState<Lang>('en');
+  const [userSettings, setUserSettings] = useState<UserSettings>(() => loadUserSettings());
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+
+  const lang = userSettings.lang;
   const t = COPY_DICTIONARY[lang];
 
   const [rootName, setRootName] = useState<string>('');
@@ -275,10 +283,10 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewFilter, setViewFilter] = useState<TreeViewFilter>('all');
 
-  // Settings
-  const [outputBaseName, setOutputBaseName] = useState<string>('snapshot');
-  const [includeTreeHeader, setIncludeTreeHeader] = useState<boolean>(true);
-  const [maxFileBytes, setMaxFileBytes] = useState<number>(2 * 1024 * 1024);
+  // Active project output filename (initialized from User Settings fallback)
+  const [outputBaseName, setOutputBaseName] = useState<string>(() =>
+    sanitizeBaseName(loadUserSettings().defaultFileName),
+  );
 
   const [isLoadingProject, setIsLoadingProject] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -291,6 +299,30 @@ export default function App() {
   const contentCacheRef = useRef<Map<string, CachedFileContent>>(new Map());
   const folderInputRef = useRef<HTMLInputElement>(null);
   const measureSeqRef = useRef<number>(0);
+
+  // Persist user settings and sync light/dark theme class on <html>
+  useEffect(() => {
+    saveUserSettings(userSettings);
+  }, [userSettings]);
+
+  useEffect(() => {
+    const applyTheme = () => {
+      const dark = resolveIsDark(userSettings.theme);
+      document.documentElement.classList.toggle('dark', dark);
+    };
+
+    applyTheme();
+
+    if (userSettings.theme !== 'system' || !window.matchMedia) return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => applyTheme();
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [userSettings.theme]);
+
+  const updateUserSettings = useCallback((patch: Partial<UserSettings>) => {
+    setUserSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
 
   const enabledRuleIds = useMemo(
     () => new Set<RuleId>(rules.filter((r) => r.enabled).map((r) => r.id)),
@@ -313,7 +345,7 @@ export default function App() {
             const node = nodeMap.get(path);
             if (!node || node.kind !== 'file') return;
             try {
-              const content = await readNodeFileContent(node, maxFileBytes);
+              const content = await readNodeFileContent(node, userSettings.maxFileBytes);
               contentCacheRef.current.set(path, content);
             } catch {
               contentCacheRef.current.set(path, {
@@ -327,7 +359,7 @@ export default function App() {
         );
       }
     },
-    [nodeMap, maxFileBytes],
+    [nodeMap, userSettings.maxFileBytes],
   );
 
   useEffect(() => {
@@ -388,17 +420,26 @@ export default function App() {
     ) => {
       contentCacheRef.current.clear();
       setRootName(nextRootName);
-      setOutputBaseName((prev) => (prev === 'snapshot' || !prev.trim() ? nextRootName : prev));
+      setOutputBaseName((prev) => {
+        if (userSettings.useFolderNameOnLoad) {
+          return nextRootName || sanitizeBaseName(userSettings.defaultFileName);
+        }
+        return sanitizeBaseName(prev, sanitizeBaseName(userSettings.defaultFileName));
+      });
       setTree(nextNodes);
       setGitignoreRules(nextGitignoreRules);
       setHasGitignore(nextHasGitignore);
       setSelectedPaths(collectDefaultSelectedPaths(nextNodes));
-      setExpandedPaths(collectDefaultExpandedPaths(nextNodes, 1));
+      setExpandedPaths(collectDefaultExpandedPaths(nextNodes, userSettings.defaultExpandDepth));
       setSearchQuery('');
       setViewFilter('all');
       setErrorMessage(null);
     },
-    [],
+    [
+      userSettings.useFolderNameOnLoad,
+      userSettings.defaultFileName,
+      userSettings.defaultExpandDepth,
+    ],
   );
 
   const handleOpenFolder = useCallback(async () => {
@@ -588,7 +629,7 @@ export default function App() {
         setTree(nextNodes);
         setSelectedPaths(collectDefaultSelectedPaths(nextNodes));
         setExpandedPaths((prev) => {
-          const defaults = collectDefaultExpandedPaths(nextNodes, 1);
+          const defaults = collectDefaultExpandedPaths(nextNodes, userSettings.defaultExpandDepth);
           const merged = new Set(defaults);
           for (const p of prev) merged.add(p);
           return merged;
@@ -597,7 +638,7 @@ export default function App() {
         setIsLoadingProject(false);
       }
     },
-    [rootName, gitignoreRules],
+    [rootName, gitignoreRules, userSettings.defaultExpandDepth],
   );
 
   const handleToggleRule = useCallback(
@@ -623,18 +664,42 @@ export default function App() {
     [tree],
   );
 
-  const handleMaxSizeChange = useCallback((bytes: number) => {
-    setMaxFileBytes(bytes);
+  const handleMaxSizeChange = useCallback(
+    (bytes: number) => {
+      updateUserSettings({ maxFileBytes: bytes });
+      contentCacheRef.current.clear();
+    },
+    [updateUserSettings],
+  );
+
+  const handleResetAllSettings = useCallback(async () => {
+    setUserSettings(DEFAULT_USER_SETTINGS);
     contentCacheRef.current.clear();
-  }, []);
+    if (!rootName) {
+      setOutputBaseName(DEFAULT_USER_SETTINGS.defaultFileName);
+    }
+    await applyRuleSet(INITIAL_RULES);
+  }, [rootName, applyRuleSet]);
 
   const buildMarkdown = useCallback(async (): Promise<string> => {
     const paths = Array.from(selectedPaths);
     await ensureFilesRead(paths);
     return generateSnapshotMarkdown(rootName, tree, selectedPaths, contentCacheRef.current, {
-      includeTreeHeader,
+      includeTreeHeader: userSettings.includeTreeHeader,
+      includeSummaryLine: userSettings.includeSummaryLine,
+      includeOmittedNotices: userSettings.includeOmittedNotices,
+      trimTrailingWhitespace: userSettings.trimTrailingWhitespace,
     });
-  }, [selectedPaths, ensureFilesRead, rootName, tree, includeTreeHeader]);
+  }, [
+    selectedPaths,
+    ensureFilesRead,
+    rootName,
+    tree,
+    userSettings.includeTreeHeader,
+    userSettings.includeSummaryLine,
+    userSettings.includeOmittedNotices,
+    userSettings.trimTrailingWhitespace,
+  ]);
 
   const handleCopyMarkdown = useCallback(async () => {
     if (selectedPaths.size === 0) return;
@@ -652,7 +717,7 @@ export default function App() {
   const handleDownloadMarkdown = useCallback(async () => {
     if (selectedPaths.size === 0) return;
     setErrorMessage(null);
-    const cleanBase = sanitizeBaseName(outputBaseName);
+    const cleanBase = sanitizeBaseName(outputBaseName, sanitizeBaseName(userSettings.defaultFileName));
     const targetName = `${cleanBase}.md`;
     setOutputBaseName(cleanBase);
 
@@ -696,12 +761,18 @@ export default function App() {
     } catch {
       setErrorMessage(t.saveError);
     }
-  }, [selectedPaths.size, outputBaseName, buildMarkdown, t.saveError]);
+  }, [
+    selectedPaths.size,
+    outputBaseName,
+    userSettings.defaultFileName,
+    buildMarkdown,
+    t.saveError,
+  ]);
 
   const hasProject = tree.length > 0 || Boolean(rootName);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-white font-medium text-slate-900">
+    <div className="flex h-screen flex-col overflow-hidden bg-white font-medium text-slate-900 dark:bg-[#0b1120] dark:text-slate-100">
       <input
         ref={folderInputRef}
         type="file"
@@ -719,8 +790,13 @@ export default function App() {
           </h1>
           {rootName && (
             <>
-              <span className="font-bold text-slate-300" aria-hidden="true">/</span>
-              <span className="truncate font-mono text-xs font-bold text-slate-700" title={rootName}>
+              <span className="font-bold text-slate-300 dark:text-slate-600" aria-hidden="true">
+                /
+              </span>
+              <span
+                className="truncate font-mono text-xs font-bold text-slate-700 dark:text-slate-200"
+                title={rootName}
+              >
                 {rootName}
               </span>
             </>
@@ -732,9 +808,13 @@ export default function App() {
             <span>
               {metrics.selectedFiles.toLocaleString()} {t.filesUnit}
             </span>
-            <span className="text-slate-300" aria-hidden="true">·</span>
+            <span className="text-slate-300 dark:text-blue-400/50" aria-hidden="true">
+              ·
+            </span>
             <span>{formatBytes(metrics.totalBytes)}</span>
-            <span className="text-slate-300" aria-hidden="true">·</span>
+            <span className="text-slate-300 dark:text-blue-400/50" aria-hidden="true">
+              ·
+            </span>
             <span>
               {metrics.measuring
                 ? t.measuring
@@ -744,29 +824,30 @@ export default function App() {
         )}
 
         <div className="flex items-center gap-2 shrink-0">
-          <select
-            value={lang}
-            onChange={(e) => setLang(e.target.value as Lang)}
-            aria-label="Language"
-            className="theme-select h-8 rounded-md px-2 text-xs font-bold cursor-pointer"
-          >
-            <option value="en">EN</option>
-            <option value="ja">JA</option>
-          </select>
-
           <button
             type="button"
-            onClick={handleOpenFolder}
-            disabled={isLoadingProject}
-            className="theme-btn inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-bold disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => setIsSettingsOpen(true)}
+            className="theme-btn inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {isLoadingProject ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700" />
-            ) : (
-              <FolderOpen className="h-3.5 w-3.5 text-blue-700" />
-            )}
-            <span>{hasProject ? t.change : t.open}</span>
+            <Settings className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
+            <span>{t.userSettings}</span>
           </button>
+
+          {hasProject && (
+            <button
+              type="button"
+              onClick={handleOpenFolder}
+              disabled={isLoadingProject}
+              className="theme-btn inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-bold disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {isLoadingProject ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700 dark:text-blue-400" />
+              ) : (
+                <FolderOpen className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
+              )}
+              <span>{t.change}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -776,12 +857,12 @@ export default function App() {
           >
             {copyFeedback === 'copied' ? (
               <>
-                <Check className="h-3.5 w-3.5 text-emerald-700" />
-                <span className="text-emerald-800">{t.copied}</span>
+                <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                <span className="text-emerald-800 dark:text-emerald-300">{t.copied}</span>
               </>
             ) : (
               <>
-                <Copy className="h-3.5 w-3.5 text-blue-700" />
+                <Copy className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
                 <span>{t.copy}</span>
               </>
             )}
@@ -809,12 +890,12 @@ export default function App() {
       </header>
 
       {errorMessage && (
-        <div className="flex items-center justify-between border-b border-red-300 bg-red-50 px-4 py-1.5 text-xs font-bold text-red-800">
+        <div className="flex items-center justify-between border-b border-red-300 bg-red-50 px-4 py-1.5 text-xs font-bold text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300">
           <span>{errorMessage}</span>
           <button
             type="button"
             onClick={() => setErrorMessage(null)}
-            className="rounded p-0.5 hover:bg-red-100 cursor-pointer"
+            className="rounded p-0.5 hover:bg-red-100 cursor-pointer dark:hover:bg-red-900/50"
             aria-label="Close"
           >
             <X className="h-3.5 w-3.5" />
@@ -825,24 +906,24 @@ export default function App() {
       {/* 2-Column Workspace */}
       <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
         {/* Left: Tree */}
-        <section className="flex min-h-0 flex-col border-b border-slate-300 bg-white lg:col-span-7 lg:border-r lg:border-b-0 xl:col-span-8">
+        <section className="flex min-h-0 flex-col border-b border-slate-300 bg-white lg:col-span-7 lg:border-r lg:border-b-0 xl:col-span-8 dark:border-slate-800 dark:bg-[#11192c]">
           <div className="theme-toolbar flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-2">
             <div className="relative min-w-[160px] flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.filterPlaceholder}
                 disabled={!hasProject}
-                className="theme-input h-7 w-full rounded-md pr-7 pl-8 text-xs font-medium placeholder:text-slate-400 disabled:bg-slate-50 disabled:opacity-50"
+                className="theme-input h-7 w-full rounded-md pr-7 pl-8 text-xs font-medium placeholder:text-slate-400 disabled:bg-slate-50 disabled:opacity-50 dark:placeholder:text-slate-500 dark:disabled:bg-slate-900/50"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear"
-                  className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-blue-700 cursor-pointer"
+                  className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-blue-700 cursor-pointer dark:text-slate-500 dark:hover:text-blue-400"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -885,22 +966,17 @@ export default function App() {
           <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
             {!hasProject ? (
               <div className="flex h-full min-h-[280px] flex-col items-center justify-center px-6 text-center">
-                <p className="text-sm font-bold text-slate-900">{t.emptyTitle}</p>
-                <div className="mt-4 flex items-center gap-2">
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {t.emptyTitle}
+                </p>
+                <div className="mt-4 flex items-center justify-center">
                   <button
                     type="button"
                     onClick={handleOpenFolder}
-                    className="theme-btn-primary inline-flex h-9 items-center gap-1.5 rounded-md px-4 text-xs font-bold cursor-pointer"
+                    className="theme-btn-primary theme-btn-lift inline-flex h-9 items-center gap-1.5 rounded-md px-4 text-xs font-bold cursor-pointer"
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
                     <span>{t.openFolder}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => folderInputRef.current?.click()}
-                    className="theme-btn inline-flex h-9 items-center rounded-md px-4 text-xs font-bold cursor-pointer"
-                  >
-                    {t.fallbackOpen}
                   </button>
                 </div>
               </div>
@@ -913,6 +989,8 @@ export default function App() {
                 searchQuery={searchQuery}
                 viewFilter={viewFilter}
                 lang={lang}
+                density={userSettings.treeDensity}
+                showExclusionBadges={userSettings.showExclusionBadges}
                 onToggleExpand={handleToggleExpand}
                 onToggleFile={handleToggleFile}
                 onToggleDirectory={handleToggleDirectory}
@@ -926,35 +1004,43 @@ export default function App() {
           {/* Exclusion Rules */}
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
-              <h2 className="text-xs font-bold text-slate-800">{t.rulesHeading}</h2>
+              <h2 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                {t.rulesHeading}
+              </h2>
               {hasProject && (
-                <span className="font-mono text-[11px] font-bold tabular-nums text-blue-700">
+                <span className="font-mono text-[11px] font-bold tabular-nums text-blue-700 dark:text-blue-400">
                   {hasGitignore ? `.gitignore (${gitignoreRules.length})` : t.noGitignore}
                 </span>
               )}
             </div>
 
-            <div className="theme-panel theme-panel-divider overflow-hidden rounded-lg">
+            <div className="theme-panel-static theme-panel-divider overflow-hidden rounded-lg">
               {rules.map((rule) => {
                 const info = t.ruleNames[rule.id];
                 return (
-                  <label
+                  <div
                     key={rule.id}
-                    className="theme-rule-row flex cursor-pointer items-center justify-between gap-3 px-3 py-2"
+                    className="theme-rule-row flex items-center justify-between gap-3 px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900">{info.label}</div>
-                      <div className="truncate text-[11px] font-medium text-slate-500" title={info.desc}>
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        {info.label}
+                      </div>
+                      <div
+                        className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                        title={info.desc}
+                      >
                         {info.desc}
                       </div>
                     </div>
                     <input
                       type="checkbox"
                       checked={rule.enabled}
+                      aria-label={info.label}
                       onChange={() => handleToggleRule(rule.id)}
-                      className="theme-checkbox h-4 w-4 shrink-0 cursor-pointer rounded border-slate-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-700"
+                      className="theme-checkbox h-4 w-4 shrink-0 cursor-pointer rounded border-slate-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-700 dark:border-slate-600 dark:focus-visible:outline-blue-400"
                     />
-                  </label>
+                  </div>
                 );
               })}
             </div>
@@ -963,12 +1049,14 @@ export default function App() {
           {/* Settings */}
           <div>
             <div className="mb-2 flex items-baseline justify-between">
-              <h2 className="text-xs font-bold text-slate-800">{t.settingsHeading}</h2>
+              <h2 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                {t.settingsHeading}
+              </h2>
             </div>
 
-            <div className="theme-panel overflow-hidden rounded-lg">
+            <div className="theme-panel-static overflow-hidden rounded-lg">
               <table className="theme-table w-full border-collapse text-xs">
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                   <tr>
                     <th className="w-28 px-3 py-2 text-left font-bold">
                       {t.fileNameLabel}
@@ -979,9 +1067,13 @@ export default function App() {
                           type="text"
                           value={outputBaseName}
                           onChange={(e) => setOutputBaseName(e.target.value.replace(/\.md$/i, ''))}
-                          onBlur={() => setOutputBaseName((prev) => sanitizeBaseName(prev))}
-                          placeholder="snapshot"
-                          className="h-full min-w-0 flex-1 bg-transparent px-2 font-mono text-xs font-bold text-slate-900 focus:outline-none"
+                          onBlur={() =>
+                            setOutputBaseName((prev) =>
+                              sanitizeBaseName(prev, sanitizeBaseName(userSettings.defaultFileName)),
+                            )
+                          }
+                          placeholder={sanitizeBaseName(userSettings.defaultFileName)}
+                          className="h-full min-w-0 flex-1 bg-transparent px-2 font-mono text-xs font-bold text-slate-900 focus:outline-none dark:text-slate-100"
                         />
                         <span className="theme-ext-badge flex h-full items-center px-2 font-mono text-xs font-bold select-none">
                           .md
@@ -995,8 +1087,10 @@ export default function App() {
                     </th>
                     <td className="px-3 py-1.5">
                       <select
-                        value={includeTreeHeader ? 'include' : 'omit'}
-                        onChange={(e) => setIncludeTreeHeader(e.target.value === 'include')}
+                        value={userSettings.includeTreeHeader ? 'include' : 'omit'}
+                        onChange={(e) =>
+                          updateUserSettings({ includeTreeHeader: e.target.value === 'include' })
+                        }
                         className="theme-select h-7 w-full rounded-md px-2 text-xs font-bold cursor-pointer"
                       >
                         <option value="include">{t.includeTree}</option>
@@ -1010,7 +1104,7 @@ export default function App() {
                     </th>
                     <td className="px-3 py-1.5">
                       <select
-                        value={String(maxFileBytes)}
+                        value={String(userSettings.maxFileBytes)}
                         onChange={(e) => handleMaxSizeChange(Number(e.target.value))}
                         className="theme-select h-7 w-full rounded-md px-2 font-mono text-xs font-bold cursor-pointer"
                       >
@@ -1035,36 +1129,38 @@ export default function App() {
           {/* Output Status */}
           <div>
             <div className="mb-2 flex items-baseline justify-between">
-              <h2 className="text-xs font-bold text-slate-800">{t.statsHeading}</h2>
-              <span className="font-mono text-xs font-bold text-blue-700">
-                {`${sanitizeBaseName(outputBaseName)}.md`}
+              <h2 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                {t.statsHeading}
+              </h2>
+              <span className="font-mono text-xs font-bold text-blue-700 dark:text-blue-400">
+                {`${sanitizeBaseName(outputBaseName, sanitizeBaseName(userSettings.defaultFileName))}.md`}
               </span>
             </div>
 
-            <div className="theme-panel overflow-hidden rounded-lg">
+            <div className="theme-panel-static overflow-hidden rounded-lg">
               <table className="theme-table w-full border-collapse text-xs">
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                   <tr>
                     <th className="w-28 px-3 py-2 text-left font-bold">{t.statFiles}</th>
-                    <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-slate-900">
+                    <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
                       {metrics.selectedFiles.toLocaleString()} {t.filesUnit}
                     </td>
                   </tr>
                   <tr>
                     <th className="w-28 px-3 py-2 text-left font-bold">{t.statExcluded}</th>
-                    <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-slate-500">
+                    <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-slate-500 dark:text-slate-400">
                       {excludedCount.toLocaleString()} {t.filesUnit}
                     </td>
                   </tr>
                   <tr>
                     <th className="w-28 px-3 py-2 text-left font-bold">{t.statSize}</th>
-                    <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-slate-900">
+                    <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100">
                       {formatBytes(metrics.totalBytes)}
                     </td>
                   </tr>
                   <tr>
                     <th className="w-28 px-3 py-2 text-left font-bold">{t.statChars}</th>
-                    <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-blue-800">
+                    <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-blue-800 dark:text-blue-300">
                       {metrics.measuring
                         ? t.measuring
                         : `${metrics.totalChars.toLocaleString()} ${t.charsUnit}`}
@@ -1076,6 +1172,18 @@ export default function App() {
           </div>
         </aside>
       </main>
+
+      <UserSettingsModal
+        isOpen={isSettingsOpen}
+        settings={userSettings}
+        rules={rules}
+        ruleLabels={t.ruleNames}
+        onClose={() => setIsSettingsOpen(false)}
+        onUpdateSettings={updateUserSettings}
+        onChangeMaxFileBytes={handleMaxSizeChange}
+        onToggleRule={handleToggleRule}
+        onResetAll={handleResetAllSettings}
+      />
     </div>
   );
 }

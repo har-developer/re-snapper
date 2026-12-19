@@ -4,15 +4,14 @@ English | [日本語](./README.md)
 
 # ReSnapper
 
-A tool for loading a local project folder and bundling it into a single Markdown (`.md`) file.
+A tool for loading a local project folder and bundling it into a single Markdown or structured document.
 
 Useful for sharing codebases with AI (LLMs) or documenting project structures.
 
 <br>
 
-The source code currently available in this repository is the **Web version (browser-only)**.
-
-A **Desktop app version** with more detailed controls and features is planned for future development, and will be published under **Releases** on this page once ready.
+* **Web Version (Browser-only)**: Available on this `main` branch—runs completely in your browser with no installation required.
+* **Desktop App Version (Tauri v2)**: Prebuilt binaries for Windows, macOS, and Linux are available under [**Releases**](https://github.com/har-developer/re-snapper/releases) (source code is on the [`desktop` branch](https://github.com/har-developer/re-snapper/tree/desktop)).
 
 <br>
 
@@ -36,18 +35,15 @@ All processing runs locally inside your browser—your source code is never uplo
   Supports directory/file-level tri-state checkboxes, filename search, and view filters (`All` / `Selected` / `Excluded`).
   Excluded folders can also be expanded and included manually when needed.
 
-* **Output Customization**
+* **Output Customization & User Settings**
 
-  Customize the output filename, toggle the ASCII directory tree header, and set the maximum size limit per file (512 KB – 5 MB).
+  Customize the output filename, toggle the ASCII directory tree header, and set the maximum size limit per file (100 KB – 50 MB / Full).
+  Open **User Settings** to configure Light/Dark/System themes, language (`EN` / `JA`), tree row density, default expansion depth, summary lines, and whitespace trimming.
 
 * **Real-time Metrics & Export**
 
   Calculates the selected file count, total size, and character count in real time.
   Copy the output to your clipboard or save it as a `.md` file with one click.
-
-* **Language Switch**
-
-  Switch the UI between English (`EN`) and Japanese (`JA`).
 
 <br>
 
@@ -55,11 +51,45 @@ All processing runs locally inside your browser—your source code is never uplo
 
 <br>
 
-## Usage (Web Version)
+## Desktop App Version (Tauri)
 
-To run the current Web version locally, follow these steps:
+Built with a Rust backend while preserving the clean Web UI, offering fast scanning and features tailored for large repositories.
+
+Download installers and binaries from [**Releases**](https://github.com/har-developer/re-snapper/releases).
 
 <br>
+
+* **Supported Platforms**
+
+  * **Windows**: `.exe` (NSIS installer) / `.msi`
+  * **macOS**: `.dmg` (Apple Silicon `aarch64` / Intel `x64`)
+  * **Linux**: `.AppImage` / `.deb` / `.rpm`
+
+* **Desktop-only Features**
+
+  * **Fast Rust Parallel Scanning & Full `.gitignore` Support**: Quickly traverses large codebases and respects `.gitignore` files across all subdirectories.
+  * **Drag & Drop & Multi-folder Workspaces**: Drop folders directly onto the window, combine multiple folders into one workspace, and reopen recent projects.
+  * **Custom Globs & Presets**: Add custom glob exclusion patterns (e.g., `**/*.test.ts`) and save/restore named presets of selections, rules, and output formats.
+  * **Git Integration Tab**: Inspect branch status, select only uncommitted or `main`/`master` diff files with one click, and optionally embed `git diff`.
+  * **7 Export Formats**: Choose from `Markdown (.md)`, `Markdown + TOC (.md)`, `Tree & Index Only (.md)`, `Structured XML (.xml)`, `JSON (.json)`, `JSON Lines (.jsonl)`, and `Plain Text (.txt)`.
+  * **Large Project Handling & Security**: Direct streaming disk export, chunk/top-folder splitting, truncated fast preview, line numbering, and secret detection with automatic `[REDACTED]` masking.
+  * **CLI Launch**: Open any folder directly from your terminal (e.g., `resnapper /path/to/project`).
+
+<br>
+
+> **First-launch Notes (Unsigned Builds)**
+>
+> * **Windows**: If SmartScreen ("Windows protected your PC") appears, click **More info → Run anyway**.
+> * **macOS**: If Gatekeeper warns about an unidentified developer, **Right-click → Open** on first launch.
+> * **Linux (`.AppImage`)**: Grant execute permission (`chmod +x`) before running.
+
+<br>
+
+---
+
+<br>
+
+## Usage (Running Web Version Locally)
 
 1. Install dependencies:
 
@@ -77,11 +107,11 @@ npm run dev
 
 <br>
 
-3. Open the local URL shown in your terminal in your browser, then click **Open** to select a project folder.
+3. Open the local URL shown in your terminal in your browser, then click **Open folder** to select a project folder.
 
 <br>
 
-To build for production, run the following command:
+To build for production, run:
 
 ```bash
 npm run build
@@ -93,20 +123,4 @@ npm run build
 
 <br>
 
-## Desktop App Version
-
-A **Desktop app version** with finer controls and additional features is currently planned.
-
-<br>
-
-* The desktop version's code and binaries are not yet prepared and are not available for download at this time.
-
-* Once ready, the release files will be uploaded to the **Releases** section on the right side of this page.
-
-<br>
-
----
-
-<br>
-
-##### You can check the latest version and future desktop app releases on the Releases page.
+##### You can download the latest desktop releases and check release notes on the [Releases](https://github.com/har-developer/re-snapper/releases) page.

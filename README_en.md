@@ -11,7 +11,7 @@ Useful for sharing codebases with AI (LLMs) or documenting project structures.
 <br>
 
 * **Web Version (Browser-only)**: Available on this `main` branch—runs completely in your browser with no installation required.
-* **Desktop App Version (Tauri v2)**: Prebuilt binaries for Windows, macOS, and Linux are available under [**Releases**](https://github.com/har-developer/re-snapper/releases) (source code is on the [Desktop branch](https://github.com/har-developer/re-snapper/tree/desktop)).
+* **Desktop App Version (Tauri v2)**: Prebuilt binaries for Windows, macOS, and Linux are available under [**Releases**](https://github.com/har-developer/re-snapper/releases) (source code is on the [desktop branch](https://github.com/har-developer/re-snapper/tree/desktop)).
 
 <br>
 

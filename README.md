@@ -10,7 +10,7 @@ AI（LLM）へのコード共有や、プロジェクト構成のドキュメン
 
 <br>
 
-* **Web版（ブラウザ完結型）**：この `main` ブランチで公開しているソースコードです。インストール不要ですぐに使えます。
+* **Web版（ブラウザ完結型）**：この `main` ブランチで公開しているソースコードです。インストール不要ですぐに使えます。(https://re-snapper.har-k-sol-m-pg.workers.dev/)
 * **デスクトップアプリ版（Tauri v2）**：Windows / macOS / Linux 対応の実行ファイルを [**Releases**](https://github.com/har-developer/re-snapper/releases) にて公開しています（ソースコードは [desktopブランチ](https://github.com/har-developer/re-snapper/tree/desktop) にあります）。
 
 <br>

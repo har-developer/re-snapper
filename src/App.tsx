@@ -141,7 +141,7 @@ const COPY_DICTIONARY: Record<
     saveError: 'Failed to save.',
   },
   ja: {
-    userSettings: 'User Settings',
+    userSettings: 'ユーザー設定',
     change: '変更',
     copy: 'コピー',
     copied: 'コピー済',

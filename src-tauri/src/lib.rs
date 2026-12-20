@@ -246,11 +246,15 @@ fn build_gitignores(root: &Path) -> (Vec<Gitignore>, usize) {
             }
         }
     }
+    list.sort_by_key(|gi| std::cmp::Reverse(gi.path().components().count()));
     (list, rule_count)
 }
 
 fn matches_any_gitignore(gitignores: &[Gitignore], abs_path: &Path, is_dir: bool) -> bool {
     for gi in gitignores {
+        if abs_path == gi.path() || !abs_path.starts_with(gi.path()) {
+            continue;
+        }
         let m = gi.matched_path_or_any_parents(abs_path, is_dir);
         if m.is_ignore() {
             return true;
@@ -1033,276 +1037,309 @@ fn get_cli_target(state: State<'_, AppRuntime>) -> Option<String> {
 }
 
 #[tauri::command]
-fn scan_projects(
+async fn scan_projects(
     roots: Vec<String>,
     enabled_rules: Vec<String>,
     custom_globs: Vec<String>,
 ) -> Result<ScanResponse, String> {
-    if roots.is_empty() {
-        return Err("No roots specified".to_string());
-    }
-    let rule_set: HashSet<String> = enabled_rules.into_iter().collect();
-    let glob_set = compile_custom_globs(&custom_globs);
-    let multi = roots.len() > 1;
-    let mut total_gi = 0usize;
-    let mut is_git = false;
-    let mut top_nodes = Vec::new();
+    tauri::async_runtime::spawn_blocking(move || {
+        if roots.is_empty() {
+            return Err("No roots specified".to_string());
+        }
+        let rule_set: HashSet<String> = enabled_rules.into_iter().collect();
+        let glob_set = compile_custom_globs(&custom_globs);
+        let multi = roots.len() > 1;
+        let mut total_gi = 0usize;
+        let mut is_git = false;
+        let mut top_nodes = Vec::new();
 
-    for r in &roots {
-        let p = PathBuf::from(r);
-        if !p.is_dir() {
-            continue;
+        for r in &roots {
+            let p = PathBuf::from(r);
+            if !p.is_dir() {
+                continue;
+            }
+            if p.join(".git").exists() {
+                is_git = true;
+            }
+            let (gis, gi_count) = build_gitignores(&p);
+            total_gi += gi_count;
+            let dir_name = p
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| "project".to_string());
+            if multi {
+                let children = read_dir_tree(&p, &dir_name, &rule_set, &gis, glob_set.as_ref(), true);
+                top_nodes.push(TreeNode {
+                    name: dir_name.clone(),
+                    path: dir_name,
+                    abs_path: r.clone(),
+                    kind: "directory".to_string(),
+                    children: Some(children),
+                    excluded_reason: None,
+                    unexpanded: Some(false),
+                    size: None,
+                });
+            } else {
+                top_nodes = read_dir_tree(&p, "", &rule_set, &gis, glob_set.as_ref(), true);
+            }
         }
-        if p.join(".git").exists() {
-            is_git = true;
-        }
-        let (gis, gi_count) = build_gitignores(&p);
-        total_gi += gi_count;
-        let dir_name = p
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| "project".to_string());
-        if multi {
-            let children = read_dir_tree(&p, &dir_name, &rule_set, &gis, glob_set.as_ref(), true);
-            top_nodes.push(TreeNode {
-                name: dir_name.clone(),
-                path: dir_name,
-                abs_path: r.clone(),
-                kind: "directory".to_string(),
-                children: Some(children),
-                excluded_reason: None,
-                unexpanded: Some(false),
-                size: None,
-            });
+
+        let root_name = if multi {
+            format!("Workspace ({})", roots.len())
         } else {
-            top_nodes = read_dir_tree(&p, "", &rule_set, &gis, glob_set.as_ref(), true);
-        }
-    }
+            Path::new(&roots[0])
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| "project".to_string())
+        };
 
-    let root_name = if multi {
-        format!("Workspace ({})", roots.len())
-    } else {
-        Path::new(&roots[0])
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| "project".to_string())
-    };
-
-    Ok(ScanResponse {
-        root_name,
-        roots,
-        nodes: top_nodes,
-        gitignore_count: total_gi,
-        is_git_repo: is_git,
+        Ok(ScanResponse {
+            root_name,
+            roots,
+            nodes: top_nodes,
+            gitignore_count: total_gi,
+            is_git_repo: is_git,
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn expand_excluded_dir(
+async fn expand_excluded_dir(
     abs_path: String,
     rel_path: String,
     root_path: String,
     enabled_rules: Vec<String>,
     custom_globs: Vec<String>,
 ) -> Result<Vec<TreeNode>, String> {
-    let rule_set: HashSet<String> = enabled_rules.into_iter().collect();
-    let glob_set = compile_custom_globs(&custom_globs);
-    let (gis, _) = build_gitignores(Path::new(&root_path));
-    Ok(read_dir_tree(
-        Path::new(&abs_path),
-        &rel_path,
-        &rule_set,
-        &gis,
-        glob_set.as_ref(),
-        false,
-    ))
+    tauri::async_runtime::spawn_blocking(move || {
+        let rule_set: HashSet<String> = enabled_rules.into_iter().collect();
+        let glob_set = compile_custom_globs(&custom_globs);
+        let (gis, _) = build_gitignores(Path::new(&root_path));
+        read_dir_tree(
+            Path::new(&abs_path),
+            &rel_path,
+            &rule_set,
+            &gis,
+            glob_set.as_ref(),
+            false,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn measure_files(items: Vec<(String, String)>, max_bytes: u64) -> Vec<FileMetrics> {
-    items
-        .par_iter()
-        .map(|(rel, abs)| {
-            let (text_opt, size, is_binary, too_large) = read_file_raw(Path::new(abs), max_bytes);
-            if let Some(text) = text_opt {
-                let chars = text.chars().count();
-                let (_, secret_count) = detect_and_mask_secrets(&text, false);
-                FileMetrics {
-                    path: rel.clone(),
-                    size,
-                    chars,
-                    is_binary: false,
-                    too_large: false,
-                    secret_count,
+async fn measure_files(items: Vec<(String, String)>, max_bytes: u64) -> Vec<FileMetrics> {
+    tauri::async_runtime::spawn_blocking(move || {
+        items
+            .par_iter()
+            .map(|(rel, abs)| {
+                let (text_opt, size, is_binary, too_large) = read_file_raw(Path::new(abs), max_bytes);
+                if let Some(text) = text_opt {
+                    let chars = text.chars().count();
+                    let (_, secret_count) = detect_and_mask_secrets(&text, false);
+                    FileMetrics {
+                        path: rel.clone(),
+                        size,
+                        chars,
+                        is_binary: false,
+                        too_large: false,
+                        secret_count,
+                    }
+                } else {
+                    FileMetrics {
+                        path: rel.clone(),
+                        size,
+                        chars: 0,
+                        is_binary,
+                        too_large,
+                        secret_count: 0,
+                    }
                 }
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn get_git_info(roots: Vec<String>) -> GitInfo {
+    tauri::async_runtime::spawn_blocking(move || {
+        let multi = roots.len() > 1;
+        let mut is_repo = false;
+        let mut branch = String::new();
+        let mut uncommitted = Vec::new();
+        let mut branch_diff = Vec::new();
+
+        for r in roots {
+            let root_p = Path::new(&r);
+            if !root_p.join(".git").exists() {
+                continue;
+            }
+            is_repo = true;
+            if branch.is_empty() {
+                if let Ok(out) = Command::new("git").args(["-C", &r, "rev-parse", "--abbrev-ref", "HEAD"]).output() {
+                    if out.status.success() {
+                        branch = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    }
+                }
+            }
+            let prefix = if multi {
+                root_p
+                    .file_name()
+                    .map(|s| format!("{}/", s.to_string_lossy()))
+                    .unwrap_or_default()
             } else {
-                FileMetrics {
-                    path: rel.clone(),
-                    size,
-                    chars: 0,
-                    is_binary,
-                    too_large,
-                    secret_count: 0,
+                String::new()
+            };
+
+            let push_lines = |out: std::process::Output, dst: &mut Vec<String>| {
+                let s = String::from_utf8_lossy(&out.stdout);
+                for line in s.lines() {
+                    let trimmed = line.trim();
+                    if !trimmed.is_empty() {
+                        dst.push(format!("{prefix}{trimmed}"));
+                    }
                 }
+            };
+
+            if let Ok(out) = Command::new("git").args(["-C", &r, "diff", "--name-only", "HEAD"]).output() {
+                push_lines(out, &mut uncommitted);
             }
-        })
-        .collect()
+            if let Ok(out) = Command::new("git")
+                .args(["-C", &r, "ls-files", "--others", "--exclude-standard"])
+                .output()
+            {
+                push_lines(out, &mut uncommitted);
+            }
+
+            let base = Command::new("git")
+                .args(["-C", &r, "rev-parse", "--verify", "main"])
+                .output()
+                .map(|o| if o.status.success() { "main" } else { "master" })
+                .unwrap_or("main");
+            if let Ok(out) = Command::new("git")
+                .args(["-C", &r, "diff", "--name-only", &format!("{base}...HEAD")])
+                .output()
+            {
+                push_lines(out, &mut branch_diff);
+            }
+        }
+
+        uncommitted.sort();
+        uncommitted.dedup();
+        branch_diff.sort();
+        branch_diff.dedup();
+
+        GitInfo {
+            is_repo,
+            branch,
+            uncommitted_files: uncommitted,
+            branch_diff_files: branch_diff,
+        }
+    })
+    .await
+    .unwrap_or(GitInfo {
+        is_repo: false,
+        branch: String::new(),
+        uncommitted_files: Vec::new(),
+        branch_diff_files: Vec::new(),
+    })
 }
 
 #[tauri::command]
-fn get_git_info(roots: Vec<String>) -> GitInfo {
-    let multi = roots.len() > 1;
-    let mut is_repo = false;
-    let mut branch = String::new();
-    let mut uncommitted = Vec::new();
-    let mut branch_diff = Vec::new();
-
-    for r in roots {
-        let root_p = Path::new(&r);
-        if !root_p.join(".git").exists() {
-            continue;
-        }
-        is_repo = true;
-        if branch.is_empty() {
-            if let Ok(out) = Command::new("git").args(["-C", &r, "rev-parse", "--abbrev-ref", "HEAD"]).output() {
-                if out.status.success() {
-                    branch = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                }
-            }
-        }
-        let prefix = if multi {
-            root_p
-                .file_name()
-                .map(|s| format!("{}/", s.to_string_lossy()))
-                .unwrap_or_default()
-        } else {
-            String::new()
+async fn generate_preview(opts: ExportOptions) -> Result<PreviewResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let sink = SinkWriter::Memory {
+            chunks: Vec::new(),
+            labels: Vec::new(),
+            cur_buf: String::new(),
+            cur_label: String::new(),
+            max_total_chars: Some(250_000),
+            total_written: 0,
+            truncated: false,
         };
+        let (done, secret_hits) = run_export_pipeline(&opts, sink)?;
+        match done {
+            SinkWriter::Memory { chunks, labels, total_written, truncated, .. } => Ok(PreviewResult {
+                chunks,
+                chunk_labels: labels,
+                total_chars: total_written,
+                secret_hits,
+                truncated,
+            }),
+            _ => unreachable!(),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 
-        let push_lines = |out: std::process::Output, dst: &mut Vec<String>| {
-            let s = String::from_utf8_lossy(&out.stdout);
-            for line in s.lines() {
-                let trimmed = line.trim();
-                if !trimmed.is_empty() {
-                    dst.push(format!("{prefix}{trimmed}"));
-                }
-            }
+#[tauri::command]
+async fn generate_clipboard_text(opts: ExportOptions) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let sink = SinkWriter::Memory {
+            chunks: Vec::new(),
+            labels: Vec::new(),
+            cur_buf: String::new(),
+            cur_label: String::new(),
+            max_total_chars: Some(20_000_000),
+            total_written: 0,
+            truncated: false,
         };
-
-        if let Ok(out) = Command::new("git").args(["-C", &r, "diff", "--name-only", "HEAD"]).output() {
-            push_lines(out, &mut uncommitted);
-        }
-        if let Ok(out) = Command::new("git")
-            .args(["-C", &r, "ls-files", "--others", "--exclude-standard"])
-            .output()
-        {
-            push_lines(out, &mut uncommitted);
-        }
-
-        let base = Command::new("git")
-            .args(["-C", &r, "rev-parse", "--verify", "main"])
-            .output()
-            .map(|o| if o.status.success() { "main" } else { "master" })
-            .unwrap_or("main");
-        if let Ok(out) = Command::new("git")
-            .args(["-C", &r, "diff", "--name-only", &format!("{base}...HEAD")])
-            .output()
-        {
-            push_lines(out, &mut branch_diff);
-        }
-    }
-
-    uncommitted.sort();
-    uncommitted.dedup();
-    branch_diff.sort();
-    branch_diff.dedup();
-
-    GitInfo {
-        is_repo,
-        branch,
-        uncommitted_files: uncommitted,
-        branch_diff_files: branch_diff,
-    }
-}
-
-#[tauri::command]
-fn generate_preview(opts: ExportOptions) -> Result<PreviewResult, String> {
-    let sink = SinkWriter::Memory {
-        chunks: Vec::new(),
-        labels: Vec::new(),
-        cur_buf: String::new(),
-        cur_label: String::new(),
-        max_total_chars: Some(250_000),
-        total_written: 0,
-        truncated: false,
-    };
-    let (done, secret_hits) = run_export_pipeline(&opts, sink)?;
-    match done {
-        SinkWriter::Memory { chunks, labels, total_written, truncated, .. } => Ok(PreviewResult {
-            chunks,
-            chunk_labels: labels,
-            total_chars: total_written,
-            secret_hits,
-            truncated,
-        }),
-        _ => unreachable!(),
-    }
-}
-
-#[tauri::command]
-fn generate_clipboard_text(opts: ExportOptions) -> Result<String, String> {
-    let sink = SinkWriter::Memory {
-        chunks: Vec::new(),
-        labels: Vec::new(),
-        cur_buf: String::new(),
-        cur_label: String::new(),
-        max_total_chars: Some(20_000_000),
-        total_written: 0,
-        truncated: false,
-    };
-    let (done, _) = run_export_pipeline(&opts, sink)?;
-    match done {
-        SinkWriter::Memory { chunks, truncated, .. } => {
-            if truncated {
-                return Err("Output exceeds 20M chars for clipboard. Use Save or Split Chunks.".to_string());
+        let (done, _) = run_export_pipeline(&opts, sink)?;
+        match done {
+            SinkWriter::Memory { chunks, truncated, .. } => {
+                if truncated {
+                    return Err("Output exceeds 20M chars for clipboard. Use Save or Split Chunks.".to_string());
+                }
+                Ok(chunks.into_iter().next().unwrap_or_default())
             }
-            Ok(chunks.into_iter().next().unwrap_or_default())
+            _ => unreachable!(),
         }
-        _ => unreachable!(),
-    }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn export_to_files(base_path: String, opts: ExportOptions) -> Result<SaveExportResult, String> {
-    let p = PathBuf::from(&base_path);
-    let stem = p
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "snapshot".to_string());
-    let parent = p.parent().unwrap_or_else(|| Path::new("."));
-    let base_stem = parent.join(stem);
-    let ext = p
-        .extension()
-        .map(|s| s.to_string_lossy().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format_ext(&opts.format).to_string());
+async fn export_to_files(base_path: String, opts: ExportOptions) -> Result<SaveExportResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = PathBuf::from(&base_path);
+        let stem = p
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "snapshot".to_string());
+        let parent = p.parent().unwrap_or_else(|| Path::new("."));
+        let base_stem = parent.join(stem);
+        let ext = p
+            .extension()
+            .map(|s| s.to_string_lossy().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format_ext(&opts.format).to_string());
 
-    let sink = SinkWriter::Disk {
-        base_stem,
-        ext,
-        saved_files: Vec::new(),
-        cur_writer: None,
-        total_written: 0,
-    };
-    let (done, secret_hits) = run_export_pipeline(&opts, sink)?;
-    match done {
-        SinkWriter::Disk { saved_files, total_written, .. } => Ok(SaveExportResult {
-            saved_files,
-            total_chars: total_written,
-            secret_hits,
-        }),
-        _ => unreachable!(),
-    }
+        let sink = SinkWriter::Disk {
+            base_stem,
+            ext,
+            saved_files: Vec::new(),
+            cur_writer: None,
+            total_written: 0,
+        };
+        let (done, secret_hits) = run_export_pipeline(&opts, sink)?;
+        match done {
+            SinkWriter::Disk { saved_files, total_written, .. } => Ok(SaveExportResult {
+                saved_files,
+                total_chars: total_written,
+                secret_hits,
+            }),
+            _ => unreachable!(),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn state_file_path(app: &AppHandle) -> Result<PathBuf, String> {
